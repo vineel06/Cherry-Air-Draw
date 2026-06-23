@@ -1,0 +1,351 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1, user-scalable=no" />
+<title>CHERRY AIR DRAW — Neural Hand-Tracking Canvas</title>
+<meta name="description" content="Draw in mid-air using nothing but your webcam and your hand. 100% client-side, GPU-accelerated MediaPipe hand tracking, zero servers, zero cost." />
+
+<!-- ===================== FAVICON (inline SVG, no external request) ===================== -->
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Crect width='100' height='100' rx='20' fill='%23070a14'/%3E%3Cpath d='M30 70 L50 30 L70 70 M38 55 L62 55' stroke='%2300f0ff' stroke-width='6' fill='none' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E" />
+
+<!-- ===================== TAILWIND (CDN, zero build step) ===================== -->
+<script src="https://cdn.tailwindcss.com"></script>
+
+<!-- ===================== FONT AWESOME ICONS (CDN) ===================== -->
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.2/css/all.min.css" integrity="sha512-uKQ39gEGiyUJl4AI6L+ekBdGKpGw4xJ55+xyJG7YFlJokPNYegn9KwQ3P8A7aFQAUtUsAQHep+d/lrGqamuI1A==" crossorigin="anonymous" referrerpolicy="no-referrer" />
+
+<!-- ===================== GOOGLE FONTS — display / body / mono triad ===================== -->
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Orbitron:wght@500;700;900&family=Space+Grotesk:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;700&display=swap" rel="stylesheet">
+
+<!-- ===================== CUSTOM STYLES ===================== -->
+<link rel="stylesheet" href="styles.css" />
+</head>
+
+<body class="antialiased">
+
+  <!-- ============================================================ -->
+  <!-- BOOT / LOADING OVERLAY                                        -->
+  <!-- ============================================================ -->
+  <div id="bootOverlay" class="boot-overlay">
+    <div class="boot-card">
+      <div class="boot-reticle">
+        <svg viewBox="0 0 120 120" class="boot-reticle-svg">
+          <circle cx="60" cy="60" r="50" class="reticle-ring ring-outer"></circle>
+          <circle cx="60" cy="60" r="34" class="reticle-ring ring-inner"></circle>
+          <line x1="60" y1="2" x2="60" y2="22" class="reticle-tick"></line>
+          <line x1="60" y1="98" x2="60" y2="118" class="reticle-tick"></line>
+          <line x1="2" y1="60" x2="22" y2="60" class="reticle-tick"></line>
+          <line x1="98" y1="60" x2="118" y2="60" class="reticle-tick"></line>
+        </svg>
+      </div>
+      <h1 class="boot-title">CHERRY AIR<span>DRAW</span></h1>
+      <p id="bootStatus" class="boot-status">Requesting camera access…</p>
+      <div class="boot-bar"><div id="bootBarFill" class="boot-bar-fill"></div></div>
+      <p class="boot-hint">Chrome / Edge recommended · Hardware acceleration should be enabled in your browser for the RTX GPU path.</p>
+      <button id="bootRetryBtn" class="boot-retry hidden">
+        <i class="fa-solid fa-rotate-right"></i>&nbsp; Retry Camera Access
+      </button>
+    </div>
+  </div>
+
+  <!-- ============================================================ -->
+  <!-- APP SHELL                                                      -->
+  <!-- ============================================================ -->
+  <div id="app" class="app-shell">
+
+    <!-- ============================ TOP HUD BAR ============================ -->
+    <header class="topbar">
+      <div class="topbar-left">
+        <div class="logo-mark">
+          <i class="fa-solid fa-hand-pointer"></i>
+        </div>
+        <div class="logo-text">
+          <span class="logo-title">CHERRY AIR<span class="accent-cyan">DRAW</span></span>
+          <span class="logo-subtitle">NEURAL CANVAS · CLIENT-SIDE ONLY</span>
+        </div>
+      </div>
+
+      <div class="topbar-right">
+        <div class="hud-chip" id="handStatusChip" title="Hand tracking status">
+          <span class="hud-dot" id="handStatusDot"></span>
+          <span id="handStatusText">NO HAND</span>
+        </div>
+
+        <div class="hud-chip" id="engineChip" title="Active inference engine">
+          <i class="fa-solid fa-microchip"></i>
+          <span id="engineChipText">CPU</span>
+        </div>
+
+        <div class="hud-chip mono" id="fpsChip" title="Frames per second">
+          <i class="fa-solid fa-gauge-high"></i>
+          <span id="fpsValue">0</span>&nbsp;FPS
+        </div>
+
+        <button id="helpToggleBtn" class="icon-btn" title="Gesture guide (I)">
+          <i class="fa-solid fa-circle-info"></i>
+        </button>
+
+        <button id="fullscreenBtn" class="icon-btn" title="Toggle fullscreen (F)">
+          <i class="fa-solid fa-expand"></i>
+        </button>
+
+        <button id="sidebarToggleBtn" class="icon-btn lg-hidden" title="Controls">
+          <i class="fa-solid fa-sliders"></i>
+        </button>
+      </div>
+    </header>
+
+    <!-- ============================ MAIN BODY ============================ -->
+    <div class="main-body">
+
+      <!-- ====================== SIDEBAR (CONTROL DECK) ====================== -->
+      <aside id="sidebar" class="sidebar">
+        <div class="sidebar-scroll">
+
+          <!-- ---------- ENGINE SECTION ---------- -->
+          <section class="panel">
+            <h2 class="panel-title"><i class="fa-solid fa-microchip"></i> Inference Engine</h2>
+
+            <div class="switch-row">
+              <div class="switch-label">
+                <span>RTX GPU Acceleration</span>
+                <small>WebGL delegate · MediaPipe Tasks-Vision</small>
+              </div>
+              <label class="switch">
+                <input type="checkbox" id="gpuToggle" checked />
+                <span class="switch-track"><span class="switch-thumb"></span></span>
+              </label>
+            </div>
+
+            <div class="engine-status" id="engineStatusBox">
+              <i class="fa-solid fa-bolt"></i>
+              <span id="engineStatusText">GPU delegate active — hand-tracking inference offloaded to your RTX 3050 via WebGL.</span>
+            </div>
+          </section>
+
+          <!-- ---------- EFFECTS SECTION ---------- -->
+          <section class="panel">
+            <h2 class="panel-title"><i class="fa-solid fa-wand-magic-sparkles"></i> Render Effects</h2>
+
+            <div class="switch-row">
+              <div class="switch-label">
+                <span>Neon Glow Engine</span>
+                <small>Canvas shadow-blur bloom</small>
+              </div>
+              <label class="switch">
+                <input type="checkbox" id="glowToggle" checked />
+                <span class="switch-track"><span class="switch-thumb"></span></span>
+              </label>
+            </div>
+
+            <div class="switch-row">
+              <div class="switch-label">
+                <span>Camera Feed</span>
+                <small>Show faint self-view backdrop</small>
+              </div>
+              <label class="switch">
+                <input type="checkbox" id="cameraVisToggle" checked />
+                <span class="switch-track"><span class="switch-thumb"></span></span>
+              </label>
+            </div>
+
+            <div class="switch-row">
+              <div class="switch-label">
+                <span>HUD Reticle</span>
+                <small>Targeting cursor overlay</small>
+              </div>
+              <label class="switch">
+                <input type="checkbox" id="reticleToggle" checked />
+                <span class="switch-track"><span class="switch-thumb"></span></span>
+              </label>
+            </div>
+          </section>
+
+          <!-- ---------- ACTIVE BRUSH SECTION ---------- -->
+          <section class="panel">
+            <h2 class="panel-title"><i class="fa-solid fa-droplet"></i> Active Brush</h2>
+
+            <div class="brush-readout">
+              <div class="brush-color-preview" id="activeColorPreview"></div>
+              <div class="brush-meta">
+                <div class="brush-meta-row">
+                  <span>Color</span><span id="activeColorHex" class="mono">#00F0FF</span>
+                </div>
+                <div class="brush-meta-row">
+                  <span>Size</span><span id="activeSizeValue" class="mono">6 px</span>
+                </div>
+                <div class="brush-meta-row">
+                  <span>Mode</span><span id="activeModeValue" class="mono">HOVER</span>
+                </div>
+              </div>
+            </div>
+
+            <div class="size-bar-track">
+              <div class="size-bar-fill" id="sizeBarFill"></div>
+            </div>
+            <p class="hint-text">Brush thickness scales live with hand distance from the webcam — move closer to go bold, pull back to go fine.</p>
+          </section>
+
+          <!-- ---------- TOOLS SECTION ---------- -->
+          <section class="panel">
+            <h2 class="panel-title"><i class="fa-solid fa-toolbox"></i> Tools</h2>
+            <div class="tool-grid">
+              <button id="undoBtn" class="tool-btn" title="Undo (Ctrl+Z)">
+                <i class="fa-solid fa-rotate-left"></i><span>Undo</span>
+              </button>
+              <button id="redoBtn" class="tool-btn" title="Redo (Ctrl+Y)">
+                <i class="fa-solid fa-rotate-right"></i><span>Redo</span>
+              </button>
+              <button id="clearBtn" class="tool-btn tool-btn-danger" title="Clear canvas (C)">
+                <i class="fa-solid fa-trash-can"></i><span>Clear</span>
+              </button>
+              <button id="snapshotBtn" class="tool-btn tool-btn-accent" title="Download PNG (S)">
+                <i class="fa-solid fa-download"></i><span>Snapshot</span>
+              </button>
+            </div>
+          </section>
+
+          <!-- ---------- GESTURE GUIDE SECTION ---------- -->
+          <section class="panel">
+            <h2 class="panel-title"><i class="fa-solid fa-hand-sparkles"></i> Gesture Guide</h2>
+            <ul class="gesture-list">
+              <li>
+                <div class="gesture-icon"><i class="fa-solid fa-hand-pointer"></i></div>
+                <div><strong>Point</strong><span>Index finger draws when in Draw mode.</span></div>
+              </li>
+              <li>
+                <div class="gesture-icon"><i class="fa-regular fa-hand-lizard"></i></div>
+                <div><strong>Pinch</strong><span>Touch thumb + index tip to toggle Draw / Hover.</span></div>
+              </li>
+              <li>
+                <div class="gesture-icon"><i class="fa-solid fa-hand"></i></div>
+                <div><strong>Swipe Palm</strong><span>Open palm, swipe left = Undo, right = Redo.</span></div>
+              </li>
+              <li>
+                <div class="gesture-icon"><i class="fa-regular fa-hand"></i></div>
+                <div><strong>Hold Palm</strong><span>Open palm held still 2s = Clear canvas.</span></div>
+              </li>
+              <li>
+                <div class="gesture-icon"><i class="fa-solid fa-palette"></i></div>
+                <div><strong>Hover Swatch</strong><span>Hold fingertip over a top color box 1s to select it.</span></div>
+              </li>
+            </ul>
+          </section>
+
+          <!-- ---------- HARDWARE TIPS SECTION ---------- -->
+          <section class="panel panel-tight">
+            <h2 class="panel-title"><i class="fa-solid fa-server"></i> RTX 3050 Tips</h2>
+            <p class="hint-text">
+              Keep this tab focused, close other GPU-heavy tabs, and ensure <strong>chrome://gpu</strong> reports hardware acceleration as enabled. With the GPU delegate active, hand-tracking inference runs on WebGL compute, leaving your CPU free for smooth 1080p canvas rendering at 60&nbsp;FPS.
+            </p>
+          </section>
+
+        </div>
+      </aside>
+
+      <!-- ====================== STAGE (CAMERA + CANVAS) ====================== -->
+      <main class="stage-wrap">
+
+        <!-- Smart Color Palette dock — air-selection zones -->
+        <div id="paletteDock" class="palette-dock">
+          <div class="swatch active" data-color="#00F0FF" data-label="Cyan" style="--sw:#00F0FF"><span class="swatch-progress"></span></div>
+          <div class="swatch" data-color="#FF2FD0" data-label="Magenta" style="--sw:#FF2FD0"><span class="swatch-progress"></span></div>
+          <div class="swatch" data-color="#7B5CFF" data-label="Violet" style="--sw:#7B5CFF"><span class="swatch-progress"></span></div>
+          <div class="swatch" data-color="#39FF8A" data-label="Mint" style="--sw:#39FF8A"><span class="swatch-progress"></span></div>
+          <div class="swatch" data-color="#FFD93D" data-label="Gold" style="--sw:#FFD93D"><span class="swatch-progress"></span></div>
+          <div class="swatch" data-color="#FF5C3D" data-label="Ember" style="--sw:#FF5C3D"><span class="swatch-progress"></span></div>
+          <div class="swatch" data-color="#FFFFFF" data-label="White" style="--sw:#FFFFFF"><span class="swatch-progress"></span></div>
+          <div class="swatch eraser" data-color="ERASER" data-label="Eraser" style="--sw:#1a2030"><i class="fa-solid fa-eraser"></i><span class="swatch-progress"></span></div>
+        </div>
+
+        <!-- The mirrored optical stage: video + drawing layers move together -->
+        <div id="opticalStage" class="optical-stage">
+          <video id="webcam" class="webcam-layer" autoplay muted playsinline></video>
+          <canvas id="drawCanvas" class="canvas-layer"></canvas>
+          <canvas id="fxCanvas" class="canvas-layer"></canvas>
+          <div class="scanline"></div>
+          <div class="grid-overlay"></div>
+        </div>
+
+        <!-- Toast notifications -->
+        <div id="toastHost" class="toast-host"></div>
+
+        <!-- Gesture progress HUD (palm hold-to-clear) -->
+        <div id="holdProgressWrap" class="hold-progress-wrap hidden">
+          <svg viewBox="0 0 64 64" class="hold-progress-svg">
+            <circle cx="32" cy="32" r="27" class="hold-progress-bg"></circle>
+            <circle cx="32" cy="32" r="27" class="hold-progress-fg" id="holdProgressCircle"></circle>
+          </svg>
+          <span class="hold-progress-label">CLEAR</span>
+        </div>
+
+        <!-- Bottom-center quick bar (mobile-friendly mirror of core tools) -->
+        <div class="quickbar">
+          <button id="qbUndo" class="qb-btn" title="Undo"><i class="fa-solid fa-rotate-left"></i></button>
+          <button id="qbModeToggle" class="qb-btn qb-btn-main" title="Toggle Draw / Hover">
+            <i class="fa-solid fa-pen" id="qbModeIcon"></i>
+          </button>
+          <button id="qbSnapshot" class="qb-btn" title="Snapshot"><i class="fa-solid fa-camera"></i></button>
+        </div>
+      </main>
+
+    </div>
+
+    <!-- ============================ FOOTER ============================ -->
+    <footer class="footer">
+      <span>CHERRY AIR DRAW · 100% client-side · no servers, no databases, no API keys</span>
+      <span class="footer-stack">
+        <span class="stack-badge">MediaPipe Tasks-Vision</span>
+        <span class="stack-badge">WebGL</span>
+        <span class="stack-badge">Canvas2D</span>
+        <span class="stack-badge">TailwindCSS</span>
+      </span>
+    </footer>
+  </div>
+
+  <!-- ============================================================ -->
+  <!-- HELP / GESTURE OVERLAY (toggleable, full instructions + shortcuts) -->
+  <!-- ============================================================ -->
+  <div id="helpOverlay" class="help-overlay hidden">
+    <div class="help-card">
+      <button id="helpCloseBtn" class="help-close"><i class="fa-solid fa-xmark"></i></button>
+      <h2><i class="fa-solid fa-hand-sparkles"></i> How To Air Draw</h2>
+      <div class="help-grid">
+        <div class="help-block">
+          <h3>Gestures</h3>
+          <ul>
+            <li><strong>Pinch</strong> (thumb + index touch) — toggle Draw / Hover mode</li>
+            <li><strong>Move hand closer / farther</strong> — dynamic brush size</li>
+            <li><strong>Open palm + quick swipe</strong> — left = Undo, right = Redo</li>
+            <li><strong>Open palm held still 2s</strong> — clear entire canvas</li>
+            <li><strong>Hover over top swatch 1s</strong> — select that color</li>
+          </ul>
+        </div>
+        <div class="help-block">
+          <h3>Keyboard Shortcuts</h3>
+          <ul class="kbd-list">
+            <li><kbd>Ctrl</kbd>+<kbd>Z</kbd><span>Undo</span></li>
+            <li><kbd>Ctrl</kbd>+<kbd>Y</kbd><span>Redo</span></li>
+            <li><kbd>C</kbd><span>Clear canvas</span></li>
+            <li><kbd>S</kbd><span>Save snapshot</span></li>
+            <li><kbd>G</kbd><span>Toggle glow</span></li>
+            <li><kbd>M</kbd><span>Toggle draw / hover</span></li>
+            <li><kbd>F</kbd><span>Fullscreen</span></li>
+            <li><kbd>1</kbd>–<kbd>7</kbd><span>Quick-select color</span></li>
+            <li><kbd>I</kbd><span>Toggle this guide</span></li>
+          </ul>
+        </div>
+      </div>
+      <p class="help-footer-note">Everything runs locally in your browser. No video frame ever leaves your machine.</p>
+    </div>
+  </div>
+
+  <!-- ============================================================ -->
+  <!-- APP LOGIC (ES module — MediaPipe Tasks-Vision imported inside) -->
+  <!-- ============================================================ -->
+  <script type="module" src="app.js"></script>
+</body>
+</html>

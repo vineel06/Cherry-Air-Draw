@@ -1,0 +1,41 @@
+# ===== OS junk =====
+.DS_Store
+Thumbs.db
+desktop.ini
+ehthumbs.db
+
+# ===== Editor / IDE =====
+.vscode/
+.idea/
+*.sublime-project
+*.sublime-workspace
+*.swp
+*.swo
+
+# ===== Node (only relevant if you ever add tooling later) =====
+node_modules/
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+package-lock.json
+yarn.lock
+.pnp/
+.pnp.js
+
+# ===== Env / secrets (this project needs none, but keeping this is good hygiene) =====
+.env
+.env.local
+.env.*.local
+
+# ===== Build output (not used by this static project, included for safety) =====
+dist/
+build/
+.cache/
+.parcel-cache/
+
+# ===== Logs =====
+*.log
+logs/
+
+# ===== Local snapshot exports if you test-save into the repo folder =====
+cherryair-draw-*.png
